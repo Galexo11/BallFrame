@@ -1,0 +1,291 @@
+:root {
+  color: #1a1a1a;
+  background: #f3f4f6;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  line-height: 1.45;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.app {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.tagline {
+  margin: 0.25rem 0 1.25rem;
+  color: #555;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 1rem 1.15rem;
+  margin-bottom: 1rem;
+}
+
+.panel h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.hint {
+  color: #555;
+  margin: 0.35rem 0;
+  font-size: 0.95rem;
+}
+
+.file-label {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.9rem;
+  background: #1f4b99;
+  color: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.file-label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.file-label input {
+  display: none;
+}
+
+.deps {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.92rem;
+}
+
+.deps .ok {
+  color: #146c2e;
+}
+
+.deps .bad {
+  color: #a11919;
+}
+
+.error {
+  color: #a11919;
+  margin: 0.5rem 0 0;
+}
+
+.warn {
+  color: #8a5a00;
+  margin: 0.75rem 0 0;
+  font-size: 0.92rem;
+}
+
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.meta-grid dt {
+  font-size: 0.8rem;
+  color: #666;
+}
+
+.meta-grid dd {
+  margin: 0.1rem 0 0;
+  font-weight: 600;
+}
+
+.mono {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.85rem;
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.preview {
+  margin-top: 1rem;
+}
+
+.preview h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.preview-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #111;
+  cursor: crosshair;
+  line-height: 0;
+}
+
+.preview-frame.busy {
+  cursor: wait;
+  opacity: 0.85;
+}
+
+.preview-frame img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+
+.bbox {
+  position: absolute;
+  border: 2px solid #2f9e44;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.click-mark {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #e03131;
+  border: 2px solid #fff;
+  pointer-events: none;
+}
+
+.seed-info {
+  margin-top: 0.75rem;
+  font-size: 0.95rem;
+}
+
+.seed-info p {
+  margin: 0.25rem 0;
+}
+
+.actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+
+.primary-btn,
+.secondary-btn {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0.5rem 0.9rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.primary-btn {
+  background: #1f4b99;
+  color: #fff;
+}
+
+.secondary-btn {
+  background: #fff;
+  border-color: #bbb;
+  color: #222;
+}
+
+.primary-btn:disabled,
+.secondary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.job-status {
+  margin-top: 0.5rem;
+}
+
+.progress {
+  height: 10px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 0.4rem 0;
+}
+
+.progress-bar {
+  height: 100%;
+  background: #1f4b99;
+  transition: width 0.2s ease;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.75rem 0;
+}
+
+.form-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.92rem;
+  color: #444;
+}
+
+.form-row select {
+  min-width: 220px;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+}
+
+.result-video {
+  width: 100%;
+  max-width: 720px;
+  margin-top: 0.75rem;
+  background: #111;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+
+a.link-btn {
+  display: inline-block;
+  text-decoration: none;
+  text-align: center;
+}
+
+.subhead {
+  margin: 1rem 0 0.35rem;
+  font-size: 1rem;
+}
+
+.meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.meta-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.92rem;
+  color: #444;
+}
+
+.meta-form input,
+.meta-form textarea {
+  font: inherit;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}

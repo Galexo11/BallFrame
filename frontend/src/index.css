@@ -1,0 +1,4 @@
+/* Base reset kept minimal; layout styles live in App.css */
+body {
+  min-width: 320px;
+}
