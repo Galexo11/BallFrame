@@ -31,12 +31,36 @@ class VideoMetadata(BaseModel):
     codec: str | None = None
     file_size_bytes: int
     preview_frame_url: str | None = None
+    content_sha256: str | None = None
+    # equirect = 360° sphere; flat = cinematic / normal camera (e.g. 2.35:1)
+    video_mode: str = "equirect"
+
+
+class VideoLibraryItem(BaseModel):
+    video_id: str
+    filename: str
+    width: int
+    height: int
+    duration_seconds: float
+    file_size_bytes: int
+    content_sha256: str | None = None
+    video_mode: str = "equirect"
+    has_ball_seed: bool = False
+    has_track: bool = False
+    has_camera_path: bool = False
+    updated_at: float | None = None
+
+
+class VideoModeBody(BaseModel):
+    video_mode: str = Field(..., description="equirect | flat")
 
 
 class VideoUploadResponse(BaseModel):
     video_id: str
     filename: str = Field(..., description="Stored original filename")
     metadata: VideoMetadata
+    reused: bool = False
+    message: str | None = None
 
 
 class BallSelectRequest(BaseModel):
@@ -108,6 +132,9 @@ class CameraPoint(BaseModel):
     ball_yaw: float
     ball_pitch: float
     in_dead_zone: bool = False
+    # Flat-mode 16:9 crop center in source pixels (unused for equirect).
+    crop_cx: float | None = None
+    crop_cy: float | None = None
 
 
 class CameraPath(BaseModel):
@@ -116,6 +143,7 @@ class CameraPath(BaseModel):
     fov_deg: float = 90.0
     points: list[CameraPoint]
     config: dict = Field(default_factory=dict)
+    video_mode: str = "equirect"
 
 
 class YouTubeMetadata(BaseModel):
@@ -130,7 +158,7 @@ class YouTubeMetadata(BaseModel):
 class RenderRequestBody(BaseModel):
     resolution: str = Field(
         "1920x1080",
-        description="1280x720 preview or 1920x1080 final export",
+        description="1280x720 | 1920x1080 | 2560x1440 | 3840x2160",
     )
     quality: str = Field("balanced", description="fast | balanced | higher")
     mode: str = Field("export", description="preview | export")

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 
@@ -21,7 +22,9 @@ from app.models import (
     RenderStartResponse,
     TrackPath,
     TrackStartResponse,
+    VideoLibraryItem,
     VideoMetadata,
+    VideoModeBody,
     VideoUploadResponse,
     YouTubeMetadata,
 )
@@ -42,6 +45,8 @@ from app.services.storage import (
     export_mp4_path,
     export_youtube_json_path,
     find_export_file,
+    find_video_by_sha256,
+    list_library_items,
     load_ball_seed,
     load_camera_path,
     load_export_info,
@@ -49,6 +54,7 @@ from app.services.storage import (
     load_track_path,
     load_youtube_metadata,
     new_video_id,
+    remove_video_dir,
     sanitize_filename,
     save_ball_seed,
     save_camera_path,
@@ -83,12 +89,31 @@ def health() -> HealthResponse:
     return check_dependencies()
 
 
+@app.get("/api/videos", response_model=list[VideoLibraryItem])
+def list_videos() -> list[VideoLibraryItem]:
+    """List local uploads under data/uploads for reopen / dedupe."""
+    return list_library_items(ensure_hashes=False)
+
+
+def _normalize_video_mode(mode: str | None) -> str:
+    value = (mode or "equirect").lower().strip()
+    if value not in {"equirect", "flat"}:
+        raise HTTPException(
+            status_code=400,
+            detail="video_mode must be 'equirect' (360°) or 'flat' (cinematic).",
+        )
+    return value
+
+
 @app.post(
     "/api/videos",
     response_model=VideoUploadResponse,
     responses={400: {"model": ErrorResponse}, 413: {"model": ErrorResponse}},
 )
-async def upload_video(file: UploadFile = File(...)) -> VideoUploadResponse:
+async def upload_video(
+    file: UploadFile = File(...),
+    video_mode: str = Form("equirect"),
+) -> VideoUploadResponse:
     if not file.filename:
         raise HTTPException(status_code=400, detail="Missing filename.")
 
@@ -120,6 +145,7 @@ async def upload_video(file: UploadFile = File(...)) -> VideoUploadResponse:
     destination = video_dir(video_id) / "source.mp4"
 
     size = 0
+    hasher = hashlib.sha256()
     try:
         with destination.open("wb") as out:
             while True:
@@ -129,50 +155,75 @@ async def upload_video(file: UploadFile = File(...)) -> VideoUploadResponse:
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
                     out.close()
-                    destination.unlink(missing_ok=True)
+                    remove_video_dir(video_id)
                     raise HTTPException(
                         status_code=413,
                         detail=f"File exceeds maximum upload size of {MAX_UPLOAD_BYTES} bytes.",
                     )
+                hasher.update(chunk)
                 out.write(chunk)
     except HTTPException:
         raise
     except Exception as exc:
-        destination.unlink(missing_ok=True)
+        remove_video_dir(video_id)
         raise HTTPException(status_code=500, detail=f"Failed to store upload: {exc}") from exc
     finally:
         await file.close()
 
     if size == 0:
-        destination.unlink(missing_ok=True)
+        remove_video_dir(video_id)
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     # Basic MP4 magic-byte check (ftyp box)
     header = destination.read_bytes()[:12]
     if len(header) < 8 or header[4:8] != b"ftyp":
-        destination.unlink(missing_ok=True)
+        remove_video_dir(video_id)
         raise HTTPException(
             status_code=400,
             detail="File does not appear to be a valid MP4 (missing ftyp box).",
         )
 
+    digest = hasher.hexdigest()
+    mode = _normalize_video_mode(video_mode)
+    existing = find_video_by_sha256(digest, file_size_bytes=size)
+    if existing is not None:
+        remove_video_dir(video_id)
+        if (existing.video_mode or "equirect") != mode:
+            existing = existing.model_copy(update={"video_mode": mode})
+            save_metadata(existing)
+        return VideoUploadResponse(
+            video_id=existing.video_id,
+            filename=existing.filename,
+            metadata=existing,
+            reused=True,
+            message="Same file already in data/uploads — reusing existing upload.",
+        )
+
     try:
         metadata = extract_metadata(destination, video_id, original_name)
     except MetadataError as exc:
-        destination.unlink(missing_ok=True)
+        remove_video_dir(video_id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        destination.unlink(missing_ok=True)
+        remove_video_dir(video_id)
         raise HTTPException(
             status_code=500,
             detail=f"Failed to read video metadata: {exc}",
         ) from exc
 
+    metadata = metadata.model_copy(
+        update={"content_sha256": digest, "video_mode": mode}
+    )
     save_metadata(metadata)
     # Persist original display name alongside
     (video_dir(video_id) / "original_filename.txt").write_text(original_name, encoding="utf-8")
 
-    return VideoUploadResponse(video_id=video_id, filename=original_name, metadata=metadata)
+    return VideoUploadResponse(
+        video_id=video_id,
+        filename=original_name,
+        metadata=metadata,
+        reused=False,
+    )
 
 
 @app.get(
@@ -260,6 +311,8 @@ def get_ball_seed(video_id: str) -> BallSeed:
 def _run_track_job(job: JobRecord) -> None:
     seed = load_ball_seed(job.video_id)
     path = video_path(job.video_id)
+    meta = load_metadata(job.video_id)
+    mode = (meta.video_mode or "equirect").lower()
 
     def on_progress(current: int, total: int, status: str) -> None:
         job.progress = min(1.0, current / max(1, total))
@@ -269,7 +322,7 @@ def _run_track_job(job: JobRecord) -> None:
     track = track_ball(
         path,
         seed,
-        config=TrackConfig(),
+        config=TrackConfig(equirect_wrap=(mode != "flat")),
         on_progress=on_progress,
         should_cancel=job.cancel_event.is_set,
     )
@@ -277,7 +330,7 @@ def _run_track_job(job: JobRecord) -> None:
         raise RuntimeError("Tracking cancelled.")
 
     save_track_path(track)
-    camera = build_camera_path(track)
+    camera = build_camera_path(track, video_mode=mode)
     save_camera_path(camera)
     job.progress = 1.0
     job.result = {
@@ -360,6 +413,7 @@ def get_track_path(video_id: str) -> TrackPath:
 def rebuild_camera_path(video_id: str) -> CameraPath:
     try:
         track = load_track_path(video_id)
+        meta = load_metadata(video_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -369,12 +423,32 @@ def rebuild_camera_path(video_id: str) -> CameraPath:
         ) from exc
 
     try:
-        camera = build_camera_path(track)
+        camera = build_camera_path(
+            track, video_mode=(meta.video_mode or "equirect")
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     save_camera_path(camera)
     return camera
+
+
+@app.put(
+    "/api/videos/{video_id}/mode",
+    response_model=VideoMetadata,
+    responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def set_video_mode(video_id: str, body: VideoModeBody) -> VideoMetadata:
+    mode = _normalize_video_mode(body.video_mode)
+    try:
+        meta = load_metadata(video_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    meta = meta.model_copy(update={"video_mode": mode})
+    save_metadata(meta)
+    return meta
 
 
 @app.get(

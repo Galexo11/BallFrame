@@ -6,7 +6,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 UPLOADS_DIR = DATA_DIR / "uploads"
 TEMP_DIR = DATA_DIR / "temp"
 
-MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024  # 4 GiB
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024  # 10 GiB
 ALLOWED_CONTENT_TYPES = {
     "video/mp4",
     "application/mp4",

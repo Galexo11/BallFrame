@@ -8,7 +8,9 @@ import type {
   RenderStartResponse,
   TrackPath,
   TrackStartResponse,
+  VideoLibraryItem,
   VideoMetadata,
+  VideoMode,
   VideoUploadResponse,
   YouTubeMetadata,
 } from './types'
@@ -34,17 +36,66 @@ export async function fetchHealth(): Promise<HealthResponse> {
   return response.json() as Promise<HealthResponse>
 }
 
-export async function uploadVideo(file: File): Promise<VideoUploadResponse> {
+export async function uploadVideo(
+  file: File,
+  onProgress?: (percent: number) => void,
+  videoMode: VideoMode = 'equirect',
+): Promise<VideoUploadResponse> {
   const body = new FormData()
   body.append('file', file)
-  const response = await fetch('/api/videos', {
-    method: 'POST',
-    body,
+  body.append('video_mode', videoMode)
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/videos')
+
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress) return
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
+      }
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          onProgress?.(100)
+          resolve(JSON.parse(xhr.responseText) as VideoUploadResponse)
+        } catch {
+          reject(new Error('Invalid upload response from server'))
+        }
+        return
+      }
+      try {
+        const data = JSON.parse(xhr.responseText) as { detail?: string | { msg?: string }[] }
+        if (typeof data.detail === 'string') {
+          reject(new Error(data.detail))
+          return
+        }
+        if (Array.isArray(data.detail)) {
+          reject(
+            new Error(data.detail.map((item) => item.msg ?? JSON.stringify(item)).join('; ')),
+          )
+          return
+        }
+      } catch {
+        // fall through
+      }
+      reject(new Error(xhr.statusText || `Upload failed (${xhr.status})`))
+    }
+
+    xhr.onerror = () => reject(new Error('Upload failed (network error)'))
+    xhr.onabort = () => reject(new Error('Upload cancelled'))
+    xhr.send(body)
   })
+}
+
+export async function fetchVideoLibrary(): Promise<VideoLibraryItem[]> {
+  const response = await fetch('/api/videos')
   if (!response.ok) {
     throw new Error(await readError(response))
   }
-  return response.json() as Promise<VideoUploadResponse>
+  return response.json() as Promise<VideoLibraryItem[]>
 }
 
 export async function fetchMetadata(videoId: string): Promise<VideoMetadata> {
@@ -53,6 +104,29 @@ export async function fetchMetadata(videoId: string): Promise<VideoMetadata> {
     throw new Error(await readError(response))
   }
   return response.json() as Promise<VideoMetadata>
+}
+
+export async function setVideoMode(
+  videoId: string,
+  videoMode: VideoMode,
+): Promise<VideoMetadata> {
+  const response = await fetch(`/api/videos/${videoId}/mode`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ video_mode: videoMode }),
+  })
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+  return response.json() as Promise<VideoMetadata>
+}
+
+export async function fetchBallSeed(videoId: string): Promise<BallSeed> {
+  const response = await fetch(`/api/videos/${videoId}/ball-seed`)
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+  return response.json() as Promise<BallSeed>
 }
 
 export async function selectBall(

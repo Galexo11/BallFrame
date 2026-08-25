@@ -4,6 +4,7 @@ from app.services.ball_tracking import (
     choose_detection,
     equirect_distance,
     is_plausible_jump,
+    step_toward,
     wrap_dx,
 )
 
@@ -35,3 +36,35 @@ def test_choose_detection_prefers_near_prediction() -> None:
         config=TrackConfig(max_distance_ratio=0.12, max_speed_ratio=0.2),
     )
     assert best is near
+
+
+def test_jump_cap_rejects_teleport_even_after_long_coast() -> None:
+    # Hard diagonal cap blocks wrong-object teleports after long coast.
+    assert not is_plausible_jump(
+        100,
+        100,
+        2000,
+        100,
+        7680,
+        3840,
+        max_speed_ratio=0.10,
+        frames_elapsed=180,
+        max_jump_diag_ratio=0.048,
+    )
+    assert is_plausible_jump(
+        100,
+        100,
+        400,
+        120,
+        7680,
+        3840,
+        max_speed_ratio=0.08,
+        frames_elapsed=4,
+        max_jump_diag_ratio=0.048,
+    )
+
+
+def test_step_toward_limits_reacquire_snap() -> None:
+    x, y = step_toward(100, 100, 800, 100, 7680, 3840, max_step=50, wrap=True)
+    assert abs(x - 150) < 1e-6
+    assert abs(y - 100) < 1e-6

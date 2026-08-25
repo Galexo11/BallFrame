@@ -23,12 +23,33 @@ export interface VideoMetadata {
   codec: string | null
   file_size_bytes: number
   preview_frame_url: string | null
+  content_sha256?: string | null
+  video_mode?: 'equirect' | 'flat' | string
+}
+
+export type VideoMode = 'equirect' | 'flat'
+
+export interface VideoLibraryItem {
+  video_id: string
+  filename: string
+  width: number
+  height: number
+  duration_seconds: number
+  file_size_bytes: number
+  content_sha256: string | null
+  video_mode?: string
+  has_ball_seed: boolean
+  has_track: boolean
+  has_camera_path: boolean
+  updated_at: number | null
 }
 
 export interface VideoUploadResponse {
   video_id: string
   filename: string
   metadata: VideoMetadata
+  reused?: boolean
+  message?: string | null
 }
 
 export interface BallSeed {
@@ -111,6 +132,8 @@ export interface CameraPoint {
   ball_yaw: number
   ball_pitch: number
   in_dead_zone: boolean
+  crop_cx?: number | null
+  crop_cy?: number | null
 }
 
 export interface CameraPath {
@@ -118,11 +141,12 @@ export interface CameraPath {
   frame_count: number
   fov_deg: number
   points: CameraPoint[]
-  config: Record<string, number>
+  config: Record<string, number | string>
+  video_mode?: string
 }
 
 export type RenderQuality = 'fast' | 'balanced' | 'higher'
-export type RenderResolution = '1280x720' | '1920x1080'
+export type RenderResolution = '1280x720' | '1920x1080' | '2560x1440' | '3840x2160'
 
 export interface RenderStartResponse {
   job_id: string

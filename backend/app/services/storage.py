@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+import shutil
 import uuid
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from app.models import (
     CameraPath,
     ExportInfo,
     TrackPath,
+    VideoLibraryItem,
     VideoMetadata,
     YouTubeMetadata,
 )
@@ -66,6 +69,115 @@ def load_metadata(video_id: str) -> VideoMetadata:
     if not path.exists():
         raise FileNotFoundError(f"Metadata not found for id {video_id}")
     return VideoMetadata.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def iter_video_ids() -> list[str]:
+    if not UPLOADS_DIR.exists():
+        return []
+    ids = [
+        path.name
+        for path in UPLOADS_DIR.iterdir()
+        if path.is_dir() and re.fullmatch(r"[0-9a-f]{32}", path.name)
+    ]
+    return sorted(ids)
+
+
+def hash_file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def ensure_content_sha256(video_id: str) -> VideoMetadata:
+    """Load metadata and backfill content_sha256 once if missing."""
+    meta = load_metadata(video_id)
+    if meta.content_sha256:
+        return meta
+    digest = hash_file_sha256(video_path(video_id))
+    meta = meta.model_copy(update={"content_sha256": digest})
+    save_metadata(meta)
+    return meta
+
+
+def find_video_by_sha256(
+    digest: str,
+    file_size_bytes: int | None = None,
+) -> VideoMetadata | None:
+    if not digest:
+        return None
+    for video_id in iter_video_ids():
+        try:
+            meta = load_metadata(video_id)
+            source = video_path(video_id)
+        except (FileNotFoundError, ValueError):
+            continue
+        source_size = source.stat().st_size
+        if file_size_bytes is not None and source_size != file_size_bytes:
+            continue
+        if meta.content_sha256 == digest:
+            return meta
+        # Lazy backfill for older uploads of the same size.
+        if not meta.content_sha256:
+            try:
+                filled = ensure_content_sha256(video_id)
+            except Exception:
+                continue
+            if filled.content_sha256 == digest:
+                return filled
+    return None
+
+
+def find_videos_by_filename_size(filename: str, file_size_bytes: int) -> list[VideoMetadata]:
+    name = sanitize_filename(filename)
+    matches: list[VideoMetadata] = []
+    for video_id in iter_video_ids():
+        try:
+            meta = load_metadata(video_id)
+        except FileNotFoundError:
+            continue
+        if meta.filename == name and meta.file_size_bytes == file_size_bytes:
+            matches.append(meta)
+    return matches
+
+
+def list_library_items(*, ensure_hashes: bool = False) -> list[VideoLibraryItem]:
+    items: list[VideoLibraryItem] = []
+    for video_id in iter_video_ids():
+        try:
+            meta = ensure_content_sha256(video_id) if ensure_hashes else load_metadata(video_id)
+            source = video_path(video_id)
+        except (FileNotFoundError, ValueError):
+            continue
+        updated = source.stat().st_mtime
+        items.append(
+            VideoLibraryItem(
+                video_id=meta.video_id,
+                filename=meta.filename,
+                width=meta.width,
+                height=meta.height,
+                duration_seconds=meta.duration_seconds,
+                file_size_bytes=meta.file_size_bytes,
+                content_sha256=meta.content_sha256,
+                video_mode=meta.video_mode or "equirect",
+                has_ball_seed=ball_seed_path(video_id).exists(),
+                has_track=track_path_file(video_id).exists(),
+                has_camera_path=camera_path_file(video_id).exists(),
+                updated_at=updated,
+            )
+        )
+    items.sort(key=lambda item: item.updated_at or 0.0, reverse=True)
+    return items
+
+
+def remove_video_dir(video_id: str) -> None:
+    path = UPLOADS_DIR / video_id
+    if path.exists() and path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def resolve_under_uploads(path: Path) -> Path:

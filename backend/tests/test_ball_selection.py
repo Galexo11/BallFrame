@@ -1,6 +1,9 @@
 from app.services.ball_detection import (
     DetectionCandidate,
+    filter_candidates,
+    is_plausible_ball_shape,
     manual_seed_bbox,
+    nms_candidates,
     score_candidate,
     select_best_candidate,
 )
@@ -59,3 +62,26 @@ def test_manual_seed_bbox_clamped() -> None:
     assert y1 == 0.0
     assert x2 > x1
     assert y2 > y1
+
+
+def test_filters_elongated_false_positives() -> None:
+    ball = _ball(90, 90, 110, 110, 0.3)
+    streak = _ball(80, 95, 200, 105, 0.9)
+    assert is_plausible_ball_shape(ball, 640, 360)
+    assert not is_plausible_ball_shape(streak, 640, 360)
+    kept = filter_candidates(
+        [ball, streak],
+        click_x=100,
+        click_y=100,
+        frame_width=640,
+        frame_height=360,
+        max_distance_ratio=0.2,
+    )
+    assert kept == [ball]
+
+
+def test_nms_keeps_stronger_overlap() -> None:
+    strong = _ball(90, 90, 110, 110, 0.8)
+    weak = _ball(92, 92, 112, 112, 0.3)
+    kept = nms_candidates([weak, strong])
+    assert kept == [strong]

@@ -15,6 +15,7 @@ import cv2
 from app.config import TEMP_DIR
 from app.models import CameraPath, ExportInfo, VideoMetadata, YouTubeMetadata
 from app.services.ffmpeg_tools import FFmpegNotFoundError, find_ffmpeg, find_ffprobe, run_ffmpeg
+from app.services.flat_crop import crop_flat_frame
 from app.services.perspective import render_perspective_frame
 
 ProgressCallback = Callable[[int, int, str], None]
@@ -29,6 +30,8 @@ QUALITY_PRESETS = {
 RESOLUTIONS = {
     "1280x720": (1280, 720),
     "1920x1080": (1920, 1080),
+    "2560x1440": (2560, 1440),
+    "3840x2160": (3840, 2160),
 }
 
 
@@ -106,6 +109,11 @@ def render_video(
     preset = QUALITY_PRESETS[request.quality]
     fps = metadata.frame_rate if metadata.frame_rate > 0 else 30.0
     fov = camera.fov_deg if camera.fov_deg > 0 else 90.0
+    flat_mode = (
+        (camera.video_mode or "").lower() == "flat"
+        or (metadata.video_mode or "").lower() == "flat"
+        or str(camera.config.get("mode", "")).startswith("flat")
+    )
     has_audio = probe_has_audio(source) or metadata.has_audio
 
     try:
@@ -182,18 +190,23 @@ def render_video(
                 break
 
             point = camera.points[idx]
-            perspective = render_perspective_frame(
-                frame,
-                yaw=point.yaw,
-                pitch=point.pitch,
-                fov_deg=fov,
-                out_width=out_w,
-                out_height=out_h,
-            )
-            if perspective.shape[1] != out_w or perspective.shape[0] != out_h:
-                perspective = cv2.resize(perspective, (out_w, out_h))
+            if flat_mode:
+                cx = point.crop_cx if point.crop_cx is not None else frame.shape[1] / 2.0
+                cy = point.crop_cy if point.crop_cy is not None else frame.shape[0] / 2.0
+                out_frame = crop_flat_frame(frame, cx, cy, out_w, out_h)
+            else:
+                out_frame = render_perspective_frame(
+                    frame,
+                    yaw=point.yaw,
+                    pitch=point.pitch,
+                    fov_deg=fov,
+                    out_width=out_w,
+                    out_height=out_h,
+                )
+            if out_frame.shape[1] != out_w or out_frame.shape[0] != out_h:
+                out_frame = cv2.resize(out_frame, (out_w, out_h))
 
-            proc.stdin.write(perspective.tobytes())
+            proc.stdin.write(out_frame.tobytes())
             frames_written += 1
             if on_progress and (idx % 5 == 0 or idx + 1 >= total):
                 on_progress(idx + 1, total, "rendering")

@@ -53,3 +53,28 @@ def test_dead_zone_keeps_camera_stable_for_tiny_moves() -> None:
         CameraConfig(dead_zone_rad=math.radians(8.0), ball_smooth=1.0),
     )
     assert sum(1 for p in camera.points if p.in_dead_zone) >= 5
+
+
+def test_holds_while_ball_stays_in_safe_frame() -> None:
+    # Moderate wander around center should mostly hold (broadcast framing).
+    xs = [320 + (8 if i % 2 == 0 else -8) for i in range(40)]
+    track = _track(xs)
+    camera = build_camera_path(track)
+    hold_frac = sum(1 for p in camera.points if p.in_dead_zone) / len(camera.points)
+    assert hold_frac >= 0.7
+
+
+def test_default_fov_is_tighter_broadcast() -> None:
+    track = _track([320 + i for i in range(10)])
+    camera = build_camera_path(track)
+    assert camera.fov_deg == 72.0
+
+
+def test_ball_step_clamp_limits_reacquire_teleport() -> None:
+    # Sudden track teleport should not yank camera aim in one frame.
+    xs = [200.0] * 10 + [500.0] * 10
+    track = _track(xs)
+    camera = build_camera_path(track)
+    # First frame after teleport: camera yaw change stays modest.
+    dyaw = abs(camera.points[10].yaw - camera.points[9].yaw)
+    assert dyaw < math.radians(5.0)

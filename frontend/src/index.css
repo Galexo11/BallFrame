@@ -1,4 +1,9 @@
-/* Base reset kept minimal; layout styles live in App.css */
+/* Global base; layout and branding styles live in App.css */
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 body {
   min-width: 320px;
 }

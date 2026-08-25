@@ -49,7 +49,7 @@ npm install
 cd ..
 ```
 
-First ball detection downloads `yolov8n.pt` automatically.
+First ball detection downloads YOLO26 weights automatically (`yolo26x.pt` on click, `yolo26l.pt` while tracking).
 
 ## Run (two terminals)
 
@@ -75,7 +75,7 @@ npm run dev
 ## Workflow
 
 1. Open the UI and confirm System status is ready (`ffmpeg` / `ffprobe` / YOLO deps OK).  
-2. Upload an equirectangular **MP4** (convert `.mov` first if needed).  
+2. Choose source mode — **360° equirectangular** or **Flat / cinematic (2.35:1)** — then upload an **MP4**, **or Open** a video already in `data/uploads/`. Reloading does not delete uploads; the last video is restored when possible. The same file again (name+size or content hash) reuses the existing copy.  
 3. Review source metadata and preview frame.  
 4. Click the football on the preview.  
 5. **Start tracking** (builds track path + camera path).  
@@ -83,11 +83,38 @@ npm run dev
 7. **Generate 720p preview** and/or **Export YouTube 1080p**.  
 8. Preview in the player, then download the MP4 (and metadata JSON if present).  
 
-## Output (YouTube-ready defaults)
+### Ball selection (first click)
 
-| Setting | Preview | Final export |
-|---------|---------|--------------|
-| Resolution | 1280×720 | 1920×1080 |
+Clicking the preview runs **YOLO26x** on multi-scale crops around your click (with light upscaling so small/distant balls are easier to see). Tracking uses **YOLO26l** on search crops. False positives are filtered by shape and distance; `candidates` counts only nearby plausible boxes. If nothing usable is found, BallFrame stores a **manual** seed on the click so tracking can still start.
+
+### Per-frame track statuses
+
+While tracking, each frame is labeled with one of these statuses (also shown live in the UI):
+
+| Status | Meaning |
+|--------|---------|
+| `seed` | Frame 0 from a manual click seed (YOLO missed on click) |
+| `detected` | YOLO lock in the crop around the predicted / last ball position |
+| `tracked` | OpenCV visual tracker holding the ball between YOLO checks |
+| `predicted` | Short Kalman coast between routine detection intervals |
+| `coasting` | No fresh measurement for a while; still predicting and **still trying YOLO** every frame in a larger search crop |
+| `lost` | No measurement for longer than the coast budget (~120 frames). Position freezes at the last good lock, but YOLO **keeps trying to reacquire** around the prediction and last good point |
+
+**Job-level statuses** (upload / track / render): `queued` → `running` → `completed` / `failed` / `cancelled` (or `cancelling` while stop is requested).
+
+Low-confidence ranges in the saved track path are stretches of `coasting` / `lost` frames.
+
+### Camera path (after tracking)
+
+Tracking stores ball positions only — **not a video**. As soon as tracking finishes, BallFrame also builds a **camera path** (yaw/pitch for the virtual 16:9 view).
+
+Framing is **broadcast-style** (~72° FOV): the camera holds while the ball is safely inside the frame, then pans smoothly only when the ball approaches the edge. After a lost stretch, the track **walks** back to the ball instead of teleporting. Rebuild camera path (or re-track) + re-render to pick up framing/track changes.
+
+### Output (YouTube-ready defaults)
+
+| Setting | Preview | Export options |
+|---------|---------|----------------|
+| Resolution | 1280×720 | 1280×720, 1920×1080, 2560×1440, **3840×2160 (4K)** |
 | Aspect | 16:9 | 16:9 |
 | Video | H.264 High, `yuv420p` | H.264 High, `yuv420p` |
 | Audio | AAC when source has audio | AAC 48 kHz stereo when source has audio |
@@ -95,6 +122,8 @@ npm run dev
 | Quality presets | fast / balanced / higher | fast / balanced / higher |
 
 Balanced export defaults: FFmpeg `medium` + CRF ~20 + AAC ~192 kbps.
+
+**GPU note:** Detection/tracking uses CUDA when PyTorch sees a GPU (`torch` health line). Perspective rendering is currently CPU (OpenCV warp + FFmpeg `libx264`). A GPU can speed YOLO a lot; encode can use NVENC later, but the per-frame equirect→perspective warp is still the main cost today.
 
 ## Convert MOV → MP4
 
@@ -152,7 +181,8 @@ Data lives under `data/uploads/{video_id}/`. Render temps under `data/temp/` are
 |---------|------------|
 | Health shows ffmpeg/ffprobe missing | Run `.\scripts\setup_ffmpeg.ps1`, restart API |
 | Upload rejected | Use `.mp4` only; export equirectangular from Insta360 (not raw `.insv`) |
-| Ball not detected | Click closer to the ball; manual seed is used if YOLO misses |
+| Ball not detected on click | Click the centre of the ball; UI shows `yolo` vs `manual` seed |
+| Track shows lots of `lost` / low-confidence ranges | Ball left the search crop or was occluded; YOLO still reacquires when it reappears nearby — restart track after a clearer first-frame click if needed |
 | Tracking/render fails | Check `/api/health`, ensure YOLO model downloaded, read job `error` message |
 | No audio in export | Source may have no audio stream; ffprobe must be available for reliable detection |
 | UI cannot reach API | Start backend on `127.0.0.1:8000`; frontend proxies `/api` |
@@ -178,5 +208,5 @@ Data lives under `data/uploads/{video_id}/`. Render temps under `data/temp/` are
 
 - Equirectangular MP4 only (no `.insv`, no Insta360 SDK)  
 - No custom model training, player recognition, cloud, accounts, or direct YouTube upload  
-- Max upload size: 4 GiB  
+- Max upload size: 10 GiB  
 - Local development only for this MVP  
